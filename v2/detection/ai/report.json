@@ -1,0 +1,373 @@
+{
+ "exercises": {
+  "glute_bridge": {
+   "approved_reps": 12,
+   "people": 1,
+   "allowance": 1.5,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "top_line",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 12,
+    "4": 0,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": []
+  },
+  "heel_slide": {
+   "approved_reps": 18,
+   "people": 2,
+   "allowance": 1.0,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "knee_bend",
+    "hip_lift",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 17,
+    "4": 1,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": []
+  },
+  "mini_squat": {
+   "approved_reps": 11,
+   "people": 1,
+   "allowance": 1.5,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "depth",
+    "trunk_lean",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 11,
+    "4": 0,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": []
+  },
+  "seated_knee_extension": {
+   "approved_reps": 21,
+   "people": 2,
+   "allowance": 1.0,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "short_of_straight",
+    "lean_back",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 21,
+    "4": 0,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": []
+  },
+  "side_lying_abduction": {
+   "approved_reps": 8,
+   "people": 1,
+   "allowance": 1.5,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "lift",
+    "pelvis_roll",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 8,
+    "4": 0,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": [
+    {
+     "rep": 2,
+     "pt_label": "wrong: too high",
+     "score": 1.29,
+     "grade": 5,
+     "worst_feature": "lift"
+    },
+    {
+     "rep": 10,
+     "pt_label": "wrong: too high",
+     "score": 0.8,
+     "grade": 5,
+     "worst_feature": "lift"
+    }
+   ]
+  },
+  "sit_to_stand": {
+   "approved_reps": 11,
+   "people": 1,
+   "allowance": 1.5,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "knee_at_stand",
+    "trunk_lean_max",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 11,
+    "4": 0,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": []
+  },
+  "sitting_knee_bend": {
+   "approved_reps": 12,
+   "people": 1,
+   "allowance": 1.5,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "knee_bend",
+    "hip_forward",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 12,
+    "4": 0,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": []
+  },
+  "standing_knee_bend": {
+   "approved_reps": 10,
+   "people": 1,
+   "allowance": 1.5,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "knee_bend",
+    "thigh_forward",
+    "trunk_lean",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 10,
+    "4": 0,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": [
+    {
+     "rep": 11,
+     "pt_label": "wrong: trunk leans",
+     "score": 2.67,
+     "grade": 4,
+     "worst_feature": "trunk_lean"
+    },
+    {
+     "rep": 12,
+     "pt_label": "wrong: trunk leans",
+     "score": 4.6,
+     "grade": 3,
+     "worst_feature": "trunk_lean"
+    }
+   ]
+  },
+  "step_up": {
+   "approved_reps": 21,
+   "people": 1,
+   "allowance": 1.5,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "body_rise",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 21,
+    "4": 0,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": []
+  },
+  "straight_leg_raise": {
+   "approved_reps": 12,
+   "people": 1,
+   "allowance": 1.5,
+   "features": [
+    "duration_s",
+    "rise_s",
+    "return_s",
+    "excursion",
+    "lift",
+    "knee_bend_top",
+    "trunk_move",
+    "shape_1",
+    "shape_2",
+    "shape_other"
+   ],
+   "held_out_grades": {
+    "5": 11,
+    "4": 1,
+    "3": 0,
+    "2": 0,
+    "1": 0
+   },
+   "wrong_reps": []
+  }
+ },
+ "grade_limits": [
+  2.5,
+  3.5,
+  5.0,
+  7.0
+ ],
+ "one_person_allowance": 1.5,
+ "overall": {
+  "approved_reps": 136,
+  "wrong_reps": 4,
+  "approved_held_out_grade_5": 134,
+  "approved_held_out_grade_4": 2,
+  "approved_held_out_grade_3_or_less": 0,
+  "wrong_reps_graded_below_5": 2,
+  "auc_wrong_vs_approved": 0.864,
+  "note": "Approved reps are scored by a model that never saw them (leave-one-out). Reps from the same clip are similar, so this is optimistic for a new person."
+ },
+ "new_person": [
+  {
+   "exercise": "heel_slide",
+   "trained_on": "P01",
+   "reps_trained": 8,
+   "allowance": 1.0,
+   "other_person_reps": 10,
+   "graded_5": 10,
+   "graded_4": 0,
+   "graded_3_or_less": 0
+  },
+  {
+   "exercise": "heel_slide",
+   "trained_on": "P01",
+   "reps_trained": 8,
+   "allowance": 1.5,
+   "other_person_reps": 10,
+   "graded_5": 10,
+   "graded_4": 0,
+   "graded_3_or_less": 0
+  },
+  {
+   "exercise": "heel_slide",
+   "trained_on": "P02",
+   "reps_trained": 10,
+   "allowance": 1.0,
+   "other_person_reps": 8,
+   "graded_5": 0,
+   "graded_4": 0,
+   "graded_3_or_less": 8
+  },
+  {
+   "exercise": "heel_slide",
+   "trained_on": "P02",
+   "reps_trained": 10,
+   "allowance": 1.5,
+   "other_person_reps": 8,
+   "graded_5": 0,
+   "graded_4": 1,
+   "graded_3_or_less": 7
+  },
+  {
+   "exercise": "seated_knee_extension",
+   "trained_on": "P01",
+   "reps_trained": 10,
+   "allowance": 1.0,
+   "other_person_reps": 11,
+   "graded_5": 11,
+   "graded_4": 0,
+   "graded_3_or_less": 0
+  },
+  {
+   "exercise": "seated_knee_extension",
+   "trained_on": "P01",
+   "reps_trained": 10,
+   "allowance": 1.5,
+   "other_person_reps": 11,
+   "graded_5": 11,
+   "graded_4": 0,
+   "graded_3_or_less": 0
+  },
+  {
+   "exercise": "seated_knee_extension",
+   "trained_on": "P02",
+   "reps_trained": 11,
+   "allowance": 1.0,
+   "other_person_reps": 10,
+   "graded_5": 1,
+   "graded_4": 3,
+   "graded_3_or_less": 6
+  },
+  {
+   "exercise": "seated_knee_extension",
+   "trained_on": "P02",
+   "reps_trained": 11,
+   "allowance": 1.5,
+   "other_person_reps": 10,
+   "graded_5": 4,
+   "graded_4": 6,
+   "graded_3_or_less": 0
+  }
+ ]
+}

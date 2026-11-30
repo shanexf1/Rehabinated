@@ -2,6 +2,16 @@
 
 Home rehab coach phone app (AI Design, Project 2).
 
+## Version 2: CoRehab app with an AI rep grader
+
+`v2/` holds the team's CoRehab app (patient and PT apps, backend, detection) with the rep
+grade coming from a **trained model** instead of hand-written rules. See [`v2/README.md`](v2/README.md)
+and, for what the model can and cannot do, [`v2/detection/ai/README.md`](v2/detection/ai/README.md).
+
+Live: **https://shanexf1.github.io/Rehabinated/v2/frontend/**
+
+The rest of this page describes the earlier knee tracker (`joint-tracker/`).
+
 The first working piece is a **knee joint tracker** that runs in a phone browser
 and hands its measurements to an **agent skill** that interprets them.
 
