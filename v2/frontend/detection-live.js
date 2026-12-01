@@ -293,7 +293,7 @@ function onFrame(f, t) {
     const ai = GRADER === "ai" ? aiScoreRep(rep, trackerId(CAM.exId), r.signal) : null;
     const sc = ai?.score != null ? ai : rule;
     CAM.scores.push(sc.score);
-    (CAM.compare[CAM.exId] ??= []).push({ ai: ai?.score ?? null, rules: rule.score, deviation: ai?.deviation ?? null, worst: ai?.worst?.name ?? null });
+    (CAM.compare[CAM.exId] ??= []).push({ ai: ai?.score ?? null, rules: rule.score, p_wrong: ai?.p_wrong ?? null, deviation: ai?.deviation ?? null, worst: ai?.worst?.name ?? null });
     for (const e of rep.errors) { const k = errorName(e.id); CAM.errors[k] = (CAM.errors[k] || 0) + 1; }
     const fix = rep.errors.length ? (FIX_TEXT[rep.errors[0].id] ?? rep.errors[0].label) + "." : "";
     const reasons = [...new Set([...rep.errors.map((e) => e.id), ...sc.reasons])];

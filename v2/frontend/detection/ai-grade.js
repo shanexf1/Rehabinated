@@ -1,15 +1,20 @@
 // AI rep grader: scores a rep 1-5 with a model TRAINED on PT-approved reps (ai-model.js),
 // in place of the hand-written deduction rules in score.js (scoreRep5).
 //
-// The model is one-class: it has learned what an approved rep looks like for each exercise
-// (the shape of the whole movement curve, how far, how long, and the form measures) and the
-// score says how far this rep is from that. Pure functions; tested in detection/tests/ai.test.mjs.
+// Per exercise the model has two parts, both learned in detection/ai/train_ai_grader.py:
+//   1. a gradient-boosted classifier: P(this rep is wrong). Trained on the approved reps plus
+//      "virtual people" (the same reps as another body might do them) against synthetic wrong
+//      reps (a good rep with one of the team's errors injected).
+//   2. a one-class model of the good reps: how far this rep is from all of them. It catches
+//      what no synthetic error covers, and names the reason shown to the patient.
+// The grade is the lower of the two. Pure functions; tested in detection/tests/ai.test.mjs.
 //
-// Read detection/ai/README.md before trusting a grade: the training data is 136 approved reps
-// from two people, and for most exercises one.
+// Read detection/ai/README.md before trusting a grade: the real training data is 136 approved
+// reps from two people, and for most exercises one.
 import { AI_MODEL } from "./ai-model.js";
 
-export const GRADE_LIMITS = AI_MODEL.grade_limits;        // deviation score -> 5,4,3,2,1
+export const P_LIMITS = AI_MODEL.p_limits;               // P(wrong) -> 5,4,3,2,1
+export const NOVELTY_LIMITS = AI_MODEL.novelty_limits;   // distance from the good reps -> 5,4,3,2,1
 const N_CURVE = 101;
 
 /** The rep's main signal resampled to 101 points over the rep (same as tools/export_reference.mjs). */
@@ -33,13 +38,22 @@ function shape(curve) {
   return c.map((v) => v / span);
 }
 
+const gradeFrom = (v, limits) => 5 - limits.filter((lim) => v > lim).length;
+
+/** One boosted tree: walk down until a leaf (left child -1). Compared in float32, as scikit-learn does. */
+function treeValue(tree, x) {
+  let n = 0;
+  while (tree.l[n] !== -1) n = Math.fround(x[tree.f[n]]) <= tree.t[n] ? tree.l[n] : tree.r[n];
+  return tree.v[n];
+}
+
 /**
- * Deviation of one rep from the approved reps.
+ * Grade one rep from its numbers.
  * @param measures {duration_s, rise_s, excursion, ...} the per-rep numbers from the engine
  * @param curve    101-point curve of the main signal (repCurve), or null
- * @returns {score, z: [{name, z}]} or null when the exercise has no model
+ * @returns {grade, p_wrong, deviation, z: [{name, z}]} or null when the exercise has no model
  */
-export function deviation(exId, measures, curve) {
+export function gradeFeatures(exId, measures, curve) {
   const m = AI_MODEL.exercises[exId];
   if (!m) return null;
   const k = m.curve_pcs.length, nMeasures = m.names.length - k - 1;
@@ -51,16 +65,23 @@ export function deviation(exId, measures, curve) {
     const rest = x.map((v, i) => v - s.reduce((acc, sj, j) => acc + sj * m.curve_pcs[j][i], 0));
     f.push(...s, Math.sqrt(rest.reduce((acc, v) => acc + v * v, 0) / rest.length));
   } else f.push(...Array(k + 1).fill(NaN));
+
+  // 1. classifier: P(wrong). A feature that couldn't be measured takes its typical value.
+  const x = f.map((v, i) => (Number.isFinite(v) ? v : m.fill[i]));
+  const raw = m.trees.reduce((acc, tree) => acc + m.rate * treeValue(tree, x), m.init);
+  const p_wrong = 1 / (1 + Math.exp(-raw));
+
+  // 2. distance from the good reps. Only the harmful direction counts: further or slower
+  //    than the PT reps is fine, except where going too far is itself an error.
   const z = f.map((v, i) => {
-    let zi = Number.isFinite(v) ? (v - m.med[i]) / (m.sd[i] * m.allowance) : 0;   // a missing feature doesn't count
-    if (m.sides[i] === "high") zi = Math.max(zi, 0);       // only the harmful direction counts:
-    else if (m.sides[i] === "low") zi = Math.min(zi, 0);   // further / slower than the PT reps is fine
+    let zi = Number.isFinite(v) ? (v - m.med[i]) / m.sd[i] : 0;
+    if (m.sides[i] === "high") zi = Math.max(zi, 0);
+    else if (m.sides[i] === "low") zi = Math.min(zi, 0);
     return { name: m.names[i], z: zi };
   });
-  return { score: Math.sqrt(z.reduce((acc, q) => acc + q.z * q.z, 0) / z.length), z };
+  const deviation = Math.sqrt(z.reduce((acc, q) => acc + q.z * q.z, 0) / z.length);
+  return { grade: Math.min(gradeFrom(p_wrong, P_LIMITS), gradeFrom(deviation, NOVELTY_LIMITS)), p_wrong, deviation, z };
 }
-
-export const gradeOf = (score) => 5 - GRADE_LIMITS.filter((lim) => score > lim).length;
 
 // What the model's most-deviating feature means, as reason ids the app already has text for.
 const TIMING = new Set(["duration_s", "rise_s", "return_s"]);
@@ -85,16 +106,16 @@ export const AI_TIPS = { unlike_reference: "Move smoothly and steadily, like the
  * @param rep     a rep from engine.analyze() (with rows and the per-rep measures)
  * @param exId    tracker exercise id
  * @param signal  result.signal from analyze() (its key names the main signal)
- * @returns {n, score: 1..5, reasons: [ids], deviation, worst: {name, z}, by: "ai"}  score is null if there is no model
+ * @returns {n, score: 1..5, reasons: [ids], p_wrong, deviation, worst: {name, z}, by: "ai"}  score is null if there is no model
  */
 export function aiScoreRep(rep, exId, signal) {
-  const d = deviation(exId, rep, signal ? repCurve(rep, signal.key) : null);
-  if (!d) return { n: rep.n, score: null, reasons: [], deviation: null, worst: null, by: "ai" };
-  const score = gradeOf(d.score);
-  const ranked = d.z.filter((q) => Math.abs(q.z) >= 2).sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
-  // Below 5: say why, starting with the feature furthest from the approved reps.
-  const reasons = score < 5 ? [...new Set(ranked.slice(0, 2).map((q) => reasonFor(q.name, q.z)))] : [];
-  return { n: rep.n, score, reasons, deviation: Math.round(d.score * 100) / 100, worst: ranked[0] ?? null, by: "ai" };
+  const g = gradeFeatures(exId, rep, signal ? repCurve(rep, signal.key) : null);
+  if (!g) return { n: rep.n, score: null, reasons: [], p_wrong: null, deviation: null, worst: null, by: "ai" };
+  const ranked = g.z.filter((q) => q.z !== 0).sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
+  // Below 5: say why, starting with the feature furthest from the good reps.
+  const reasons = g.grade < 5 ? [...new Set(ranked.slice(0, 1).concat(ranked.slice(1, 2).filter((q) => Math.abs(q.z) >= 2)).map((q) => reasonFor(q.name, q.z)))] : [];
+  return { n: rep.n, score: g.grade, reasons, p_wrong: Math.round(g.p_wrong * 1000) / 1000, deviation: Math.round(g.deviation * 100) / 100,
+    worst: ranked[0] ?? null, by: "ai" };
 }
 
 /** Session summary in the same shape score.js scoreSession5 returns (score, stars, main_fix, reps). */

@@ -3,6 +3,7 @@
 The patient and PT apps, backend and detection code from the team's CoRehab repo
 ([KritAGus/CoRehab](https://github.com/KritAGus/CoRehab), commit `23d29a6`, 2026-11-26),
 with one change: **reps are graded by a trained model instead of hand-written rules.**
+Version 2.1 trains that model on augmented data.
 
 - Patient app: https://shanexf1.github.io/Rehabinated/v2/frontend/patient.html
 - App chooser: https://shanexf1.github.io/Rehabinated/v2/frontend/
@@ -29,15 +30,21 @@ Add `?grader=rules` to the patient app's address to grade with the original rule
 
 ## How good is the AI grader
 
-Read [`detection/ai/README.md`](detection/ai/README.md) before relying on it. In short, on
-the one PT-labelled session (140 reps, 2 people):
+Read [`detection/ai/README.md`](detection/ai/README.md) before relying on it. The model is
+trained on the one PT-labelled session (140 reps, 2 people), augmented with virtual people
+(the approved reps as another body might do them) and synthetic wrong reps (a good rep with
+one of the team's errors injected). On real reps:
 
-- 134 of 136 approved reps grade 5 and 2 grade 4, when graded by a model that never saw them;
-- of the 4 reps the PT marked wrong, it marks down the 2 trunk-lean reps and misses the 2
-  mild "too high" reps;
-- it does not yet carry over to a new person: most exercises were recorded from one person.
+| | No augmentation | With augmentation (shipped, v2.1) |
+|---|---|---|
+| Approved reps graded 5, by a model that never saw them | 127 of 136 | 136 of 136 |
+| Of the 4 reps the PT marked wrong (never trained on), marked down | 2 | 3 |
+| A new person's good reps graded 5 | 22 of 39 | 36 of 39 |
 
-It is a prototype for the course project, not a clinical score.
+Over 4 random seeds the augmented figures are 134 to 136 of 136 and 30 to 36 of 39; the wrong
+reps are 3 of 4 every time. The synthetic wrong reps come from the team's own error limits,
+so for those errors the model mostly re-learns the rules. It is a prototype for the course
+project, not a clinical score.
 
 ## Tests
 
@@ -46,7 +53,7 @@ cd v2/detection && npm test     # 163 tests: CoRehab's own, plus the AI grader
 ```
 
 The patient app was also run in headless Chrome with a stand-in pose model: normal reps
-grade 5, rushed reps grade 2 with "Slide more slowly", and `?grader=rules` works.
+grade 5, rushed reps are marked down with "Slide more slowly", and `?grader=rules` works.
 
 ## Credits and AI use
 
