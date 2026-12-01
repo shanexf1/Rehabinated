@@ -1,83 +1,137 @@
-"""Train the AI rep grader and export it for the browser.
+"""Train the AI rep grader on augmented data and export it for the browser.
 
-  python3 detection/ai/train_ai_grader.py            (run from v2/)
+  node detection/ai/export_limits.mjs && python3 detection/ai/train_ai_grader.py      (run from v2/)
 
-Reads   detection/reference/<exercise>/<exercise>_reps.csv and _curves.csv  (PT-labelled reps)
+Reads   detection/reference/<exercise>/<exercise>_reps.csv and _curves.csv   (PT-labelled reps)
+        detection/ai/limits.json                                             (the team's error limits)
 Writes  frontend/detection/ai-model.js      the trained model, loaded by ai-grade.js
         detection/ai/report.json            evaluation numbers quoted in the README
-        detection/ai/expected_scores.json   every rep's score, so the JS grader can be checked against Python
+        detection/ai/expected_scores.json   every recorded rep's output, to check the JS grader against Python
 
-The model is one-class: it learns what a PT-approved rep looks like and scores how far a rep is
-from that. The wrong reps (4 in the session) are never used for training, only for evaluation.
+Training data per exercise:
+  good  = the PT-approved reps + virtual people (the same reps as another body might do them)
+  wrong = synthetic: a good rep with one of the team's errors injected
+The 4 reps the PT marked wrong are NEVER trained on; they are only used to test.
+Needs numpy and scikit-learn.
 """
-import json, os, sys
+import json, os, sys, warnings
 import numpy as np
+from sklearn.ensemble import GradientBoostingClassifier
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-from ai_model import load, GoodRep, loo_scores, LOGGED
+from ai_model import load, GoodRep, person_spread, virtual_person, wrong_rep, LOGGED, FORM
+warnings.filterwarnings("ignore")
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
-REF = os.path.join(ROOT, "detection", "reference")
-# Score (RMS of harmful-side z) -> 1-5. 2.5 is about the 95th percentile of held-out approved reps.
-GRADE_LIMITS = [2.5, 3.5, 5.0, 7.0]
-# An exercise recorded from one person only knows how THAT person varies. Its spreads are widened
-# by this factor so a new person isn't marked down for being a different body. Provisional: it
-# comes from the two exercises that have two people (see "new_person" in report.json).
-ONE_PERSON_ALLOWANCE = 1.5
+N_VIRTUAL = 15                              # virtual people per approved rep
+P_LIMITS = [0.5, 0.8, 0.95]                 # P(wrong) from the classifier -> grade 5,4,3,2 (it never gives a 1 by itself)
+NOVELTY_LIMITS = [2.5, 3.5, 5.0, 7.0]       # distance from every good rep -> grade (catches what no synthetic error covers)
+SEED = int(os.environ.get("AI_SEED", 20261130))
 
-def grade(score): return 5 - sum(score > lim for lim in GRADE_LIMITS)
-def r5(a): return [float(f"{x:.5g}") for x in np.asarray(a, float).ravel()]
+def grade_of(v, limits): return 5 - sum(v > lim for lim in limits)
 
-data = load(REF)
-model, report, expected = {}, {"exercises": {}, "grade_limits": GRADE_LIMITS, "one_person_allowance": ONE_PERSON_ALLOWANCE}, {}
-all_good, all_bad = [], []
-for ex, d in data.items():
-    good = [r for r in d["rows"] if r["ok"]]
-    people = sorted({r["person"] for r in good})
-    kappa = 1.0 if len(people) >= 2 else ONE_PERSON_ALLOWANCE
-    g, b, full = loo_scores(ex, d, kappa)                      # held-out scores for approved reps
-    gs = [s for s, _, _ in g]
-    all_good += gs; all_bad += [(ex, r["rep"], r["label"], s, n) for r, s, n, _ in b]
-    model[ex] = dict(reps=full.n, people=len(people), allowance=kappa, names=full.names, sides=full.sides, logged=[n in LOGGED for n in full.names],
-                     med=r5(full.med), sd=r5(full.sd), curve_mean=r5(full.cmean), curve_pcs=[r5(p) for p in full.pc])
-    report["exercises"][ex] = dict(approved_reps=full.n, people=len(people), allowance=kappa, features=full.names,
-        held_out_grades={str(k): int(sum(grade(s) == k for s in gs)) for k in (5, 4, 3, 2, 1)},
-        wrong_reps=[dict(rep=r["rep"], pt_label=r["label"], score=round(s, 2), grade=grade(s), worst_feature=n) for r, s, n, _ in b])
-    expected[ex] = [dict(clip=r["clip"], rep=r["rep"], measures=dict(zip(d["cols"], [None if np.isnan(v) else float(v) for v in r["m"]])),
-                         curve=[float(v) for v in r["c"]], score=round(full.score(r["m"], r["c"])[0], 4), grade=grade(full.score(r["m"], r["c"])[0]))
-                    for r in d["rows"]]
+class Grader:
+    def fit(self, ex, cols, approved, limits, spread, seed, virtual=True, classifier=True):
+        rng = np.random.default_rng(seed)
+        sds = {c: float(np.std([r["raw"][c] for r in approved])) for c in approved[0]["raw"] if c in FORM}
+        virt = [virtual_person(r, spread, sds, limits, rng) for r in approved for _ in range(N_VIRTUAL)] if virtual else []
+        good = list(approved) + virt
+        self.good = GoodRep().fit(ex, cols, approved, spread_rows=good if virtual else None, limits=limits)
+        self.n_good, self.n_wrong, self.clf = len(good), 0, None
+        if classifier:
+            wrong = [wrong_rep(g, limits, rng) for g in good for _ in range(1 if virtual else N_VIRTUAL)]
+            X = np.array([self.good.features(r["raw"], r["c"]) for r in good + wrong]); y = np.array([0] * len(good) + [1] * len(wrong))
+            self.fill = np.nanmedian(X[y == 0], axis=0); X = np.where(np.isfinite(X), X, self.fill)
+            self.clf = GradientBoostingClassifier(n_estimators=80, max_depth=2, learning_rate=0.1, subsample=0.8, random_state=seed).fit(X, y)
+            self.n_wrong = len(wrong)
+        return self
+    def grade(self, raw, c):
+        dev, worst, z = self.good.score(raw, c)
+        g = grade_of(dev, NOVELTY_LIMITS); p = None
+        if self.clf is not None:
+            x = self.good.features(raw, c); x = np.where(np.isfinite(x), x, self.fill)
+            p = float(self.clf.predict_proba(x[None])[0, 1]); g = min(g, grade_of(p, P_LIMITS))
+        return dict(grade=g, p_wrong=p, deviation=dev, worst=worst, z=z)
 
-G = np.array(all_good)
-report["overall"] = dict(
-    approved_reps=len(G), wrong_reps=len(all_bad),
-    approved_held_out_grade_5=int((G <= GRADE_LIMITS[0]).sum()), approved_held_out_grade_4=int(((G > GRADE_LIMITS[0]) & (G <= GRADE_LIMITS[1])).sum()),
-    approved_held_out_grade_3_or_less=int((G > GRADE_LIMITS[1]).sum()),
-    wrong_reps_graded_below_5=int(sum(grade(s) < 5 for *_, s, _ in all_bad)),
-    auc_wrong_vs_approved=round(float(np.mean([(s > G).mean() for *_, s, _ in all_bad])), 3),
-    note="Approved reps are scored by a model that never saw them (leave-one-out). Reps from the same clip are similar, so this is optimistic for a new person.")
+def evaluate(data, limits, virtual, classifier):
+    """Held-out approved reps, the PT's wrong reps, and a new person, for one configuration."""
+    out = dict(approved=[], wrong=[], new_person=[])
+    for ex, d in data.items():
+        good = [r for r in d["rows"] if r["ok"]]
+        sp = person_spread(data)
+        for i, r in enumerate(good):                           # leave one approved rep out
+            g = Grader().fit(ex, d["cols"], good[:i] + good[i + 1:], limits[ex], sp, SEED + i, virtual, classifier)
+            out["approved"].append(dict(exercise=ex, **{k: v for k, v in g.grade(r["raw"], r["c"]).items() if k in ("grade", "worst")}))
+        full = Grader().fit(ex, d["cols"], good, limits[ex], sp, SEED, virtual, classifier)
+        for r in d["rows"]:
+            if not r["ok"]:
+                q = full.grade(r["raw"], r["c"])
+                out["wrong"].append(dict(exercise=ex, rep=r["rep"], pt_label=r["label"], grade=q["grade"], p_wrong=None if q["p_wrong"] is None else round(q["p_wrong"], 2), deviation=round(q["deviation"], 2), worst=q["worst"]))
+        people = sorted({r["person"] for r in good})
+        if len(people) >= 2:                                   # new person: how people differ is learned from the OTHER exercises only
+            sp_x = person_spread(data, exclude=ex)
+            for a in people:
+                tr = [r for r in good if r["person"] == a]; te = [r for r in good if r["person"] != a]
+                g = Grader().fit(ex, d["cols"], tr, limits[ex], sp_x, SEED, virtual, classifier)
+                gr = [g.grade(r["raw"], r["c"])["grade"] for r in te]
+                out["new_person"].append(dict(exercise=ex, trained_on=f"P{a}", reps_trained=len(tr), other_person_reps=len(te),
+                                              graded_5=gr.count(5), graded_4=gr.count(4), graded_3_or_less=sum(x <= 3 for x in gr)))
+    a = [x["grade"] for x in out["approved"]]
+    out["summary"] = dict(approved_5=a.count(5), approved_4=a.count(4), approved_3_or_less=sum(x <= 3 for x in a), approved_total=len(a),
+                          wrong_marked_down=sum(w["grade"] < 5 for w in out["wrong"]), wrong_total=len(out["wrong"]),
+                          new_person_5=sum(x["graded_5"] for x in out["new_person"]), new_person_total=sum(x["other_person_reps"] for x in out["new_person"]))
+    return out
 
-# New-person check: train on one person, score the other's approved reps (no allowance, then with it).
-xp = []
-for ex, d in data.items():
-    people = sorted({r["person"] for r in d["rows"]})
-    if len(people) < 2: continue
-    for a in people:
-        tr = [r for r in d["rows"] if r["ok"] and r["person"] == a]; te = [r for r in d["rows"] if r["ok"] and r["person"] != a]
-        for k in (1.0, ONE_PERSON_ALLOWANCE):
-            m = GoodRep().fit(ex, d["cols"], tr, k); gr = [grade(m.score(r["m"], r["c"])[0]) for r in te]
-            xp.append(dict(exercise=ex, trained_on=f"P{a}", reps_trained=len(tr), allowance=k, other_person_reps=len(te),
-                           graded_5=gr.count(5), graded_4=gr.count(4), graded_3_or_less=sum(x <= 3 for x in gr)))
-report["new_person"] = xp
+def export_tree(t):
+    tr = t.tree_
+    return dict(f=tr.feature.tolist(), t=[float(x) for x in tr.threshold], l=tr.children_left.tolist(), r=tr.children_right.tolist(),
+                v=[float(f"{x:.6g}") for x in tr.value[:, 0, 0]])
 
-head = ("// GENERATED by detection/ai/train_ai_grader.py from detection/reference/ (PT-labelled reps). Do not edit by hand.\n"
-        "// One-class 'good rep' model per exercise: robust centre/spread of each measure, 2 principal components of the\n"
-        "// movement-curve shape, and the leftover. See detection/ai/README.md for what it can and cannot do.\n")
-with open(os.path.join(ROOT, "frontend", "detection", "ai-model.js"), "w") as f:
-    f.write(head + "export const AI_MODEL = " + json.dumps(dict(version="2026-11-30", grade_limits=GRADE_LIMITS, exercises=model), separators=(",", ":")) + ";\n")
-json.dump(report, open(os.path.join(HERE, "report.json"), "w"), indent=1)
-json.dump(expected, open(os.path.join(HERE, "expected_scores.json"), "w"), separators=(",", ":"))
+if __name__ == "__main__":
+    limits = json.load(open(os.path.join(HERE, "limits.json")))
+    data = load(os.path.join(ROOT, "detection", "reference"), limits)
+    configs = {"one_class_only": (False, False), "wrong_reps_only": (False, True), "virtual_people_only": (True, False), "both_augmentations": (True, True)}
+    if "--quick" in sys.argv: configs = {"both_augmentations": (True, True)}
+    report = dict(p_limits=P_LIMITS, novelty_limits=NOVELTY_LIMITS, virtual_people_per_rep=N_VIRTUAL, person_spread=person_spread(data), configs={})
+    for name, (v, c) in configs.items():
+        report["configs"][name] = evaluate(data, limits, v, c)
+        s = report["configs"][name]["summary"]
+        print(f"{name:20s} approved 5/4/<=3: {s['approved_5']}/{s['approved_4']}/{s['approved_3_or_less']}  wrong marked down: {s['wrong_marked_down']}/{s['wrong_total']} "
+              f"{[w['grade'] for w in report['configs'][name]['wrong']]}  new person graded 5: {s['new_person_5']}/{s['new_person_total']}  {[(x['graded_5'], x['graded_4'], x['graded_3_or_less']) for x in report['configs'][name]['new_person']]}")
+    # The augmentations are random: repeat the final configuration with other seeds and keep the range.
+    sweep = [report["configs"]["both_augmentations"]["summary"]]
+    for sd in (1, 2, 3):
+        SEED = sd; sweep.append(evaluate(data, limits, True, True)["summary"])
+    SEED = int(os.environ.get("AI_SEED", 20261130))
+    report["seed_range"] = {k: [min(x[k] for x in sweep), max(x[k] for x in sweep)] for k in ("approved_5", "wrong_marked_down", "new_person_5")}
+    print("over 4 seeds:", report["seed_range"])
+    if "--no-export" in sys.argv: sys.exit()
 
-o = report["overall"]
-print(f"approved reps (held out): {o['approved_held_out_grade_5']} graded 5, {o['approved_held_out_grade_4']} graded 4, {o['approved_held_out_grade_3_or_less']} graded 3 or less, of {o['approved_reps']}")
-for ex, rep, lab, s, n in all_bad: print(f"wrong rep: {ex} rep {rep} ({lab}): score {s:.2f} -> grade {grade(s)} (worst: {n})")
-print("AUC", o["auc_wrong_vs_approved"])
-for x in xp: print("new person:", x)
+    # ---- final model: both augmentations, all approved reps
+    r5 = lambda a: [float(f"{x:.5g}") for x in np.asarray(a, float).ravel()]
+    model, expected, sp = {}, {}, person_spread(data)
+    report["exercises"] = {}
+    for ex, d in data.items():
+        good = [r for r in d["rows"] if r["ok"]]
+        g = Grader().fit(ex, d["cols"], good, limits[ex], sp, SEED)
+        G, clf = g.good, g.clf
+        prior = float(clf.init_.class_prior_[1]); init = float(np.log(prior / (1 - prior)))
+        model[ex] = dict(reps=len(good), people=len({r["person"] for r in good}), good_examples=g.n_good, wrong_examples=g.n_wrong,
+                         names=G.names, sides=G.sides, logged=[n in LOGGED for n in G.names], med=r5(G.med), sd=r5(G.sd),
+                         curve_mean=r5(G.cmean), curve_pcs=[r5(p) for p in G.pc], fill=r5(g.fill),
+                         init=init, rate=clf.learning_rate, trees=[export_tree(t[0]) for t in clf.estimators_])
+        imp = sorted(zip(G.names, clf.feature_importances_), key=lambda x: -x[1])[:4]
+        report["exercises"][ex] = dict(approved_reps=len(good), people=model[ex]["people"], good_examples=g.n_good, wrong_examples=g.n_wrong,
+                                       features=G.names, top_features=[[n, round(float(v), 2)] for n, v in imp])
+        expected[ex] = []
+        for r in d["rows"]:
+            q = g.grade(r["raw"], r["c"])
+            expected[ex].append(dict(clip=r["clip"], rep=r["rep"], pt_label=r["label"], measures={k: (None if not np.isfinite(v) else float(v)) for k, v in r["raw"].items()},
+                                     curve=[float(v) for v in r["c"]], grade=q["grade"], p_wrong=round(q["p_wrong"], 5), deviation=round(q["deviation"], 4)))
+    head = ("// GENERATED by detection/ai/train_ai_grader.py from detection/reference/ (PT-labelled reps) and detection/ai/limits.json.\n"
+            "// Do not edit by hand. Per exercise: a gradient-boosted classifier (good rep vs wrong rep, trained on augmented data)\n"
+            "// and a one-class model of the good reps. See detection/ai/README.md for what it can and cannot do.\n")
+    with open(os.path.join(ROOT, "frontend", "detection", "ai-model.js"), "w") as f:
+        f.write(head + "export const AI_MODEL = " + json.dumps(dict(version="2026-11-30-aug", p_limits=P_LIMITS, novelty_limits=NOVELTY_LIMITS, exercises=model), separators=(",", ":")) + ";\n")
+    json.dump(report, open(os.path.join(HERE, "report.json"), "w"), indent=1)
+    json.dump(expected, open(os.path.join(HERE, "expected_scores.json"), "w"), separators=(",", ":"))
+    print("person spread:", report["person_spread"]); print("exported", len(model), "exercises")

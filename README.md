@@ -2,10 +2,10 @@
 
 Home rehab coach phone app (AI Design, Project 2).
 
-## Version 2: CoRehab app with an AI rep grader
+## Version 2.1: CoRehab app with an AI rep grader
 
 `v2/` holds the team's CoRehab app (patient and PT apps, backend, detection) with the rep
-grade coming from a **trained model** instead of hand-written rules. See [`v2/README.md`](v2/README.md)
+grade coming from a **trained model** instead of hand-written rules (2.1: trained on augmented data). See [`v2/README.md`](v2/README.md)
 and, for what the model can and cannot do, [`v2/detection/ai/README.md`](v2/detection/ai/README.md).
 
 Live: **https://shanexf1.github.io/Rehabinated/v2/frontend/**
